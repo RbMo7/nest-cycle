@@ -1,6 +1,6 @@
 {
   "name": "nest-cycle",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Nest-aware static circular dependency detector — finds the exact module cycle before runtime.",
   "keywords": ["nestjs", "nest", "circular", "dependency", "cycle", "di", "forwardRef"],
   "license": "MIT",
