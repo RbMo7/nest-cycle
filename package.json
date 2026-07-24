@@ -1,0 +1,28 @@
+{
+  "name": "nest-cycle",
+  "version": "0.1.0",
+  "description": "Nest-aware static circular dependency detector — finds the exact module cycle before runtime.",
+  "keywords": ["nestjs", "nest", "circular", "dependency", "cycle", "di", "forwardRef"],
+  "license": "MIT",
+  "author": "RbMo7 <rbmohit1283@gmail.com>",
+  "repository": { "type": "git", "url": "https://github.com/RbMo7/nest-cycle.git" },
+  "homepage": "https://github.com/RbMo7/nest-cycle#readme",
+  "bugs": { "url": "https://github.com/RbMo7/nest-cycle/issues" },
+  "engines": { "node": ">=18" },
+  "bin": { "nest-cycle": "dist/cli.js" },
+  "main": "dist/index.js",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "tsx test/test.ts",
+    "dev": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "ts-morph": "^23.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.4.0"
+  }
+}
