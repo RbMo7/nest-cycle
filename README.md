@@ -10,10 +10,10 @@
 NestJS circular dependencies are painful. When one occurs, Nest throws something like:
 
 ```
-Nest cannot create the TokenModule instance.
-The module at index [1] of the TokenModule "imports" array is undefined.
+Nest cannot create the UsersModule instance.
+The module at index [1] of the UsersModule "imports" array is undefined.
 - A circular dependency between modules. Use forwardRef() to avoid it.
-Scope [AppModule -> OtpModule]
+Scope [AppModule -> AuthModule]
 ```
 
 `index [1] is undefined` sends you — and any AI assistant — hallucinating about
@@ -25,16 +25,22 @@ modules form the loop*.
 module graph the way Nest resolves it and draws the loop for you:
 
 ```
-✖ 1 circular dependency group found
+✖ 1 cycle will crash bootstrap
 
-  Tangle (2 modules): OtpModule, TokenModule
+Module cycles
 
-    OtpModule    apps/rahat/src/otp/otp.module.ts:6
-     → TokenModule  apps/rahat/src/token/token.module.ts:9
-     → OtpModule
+  Tangle (2 modules): AuthModule, UsersModule
+
+    🔴 unguarded — this crashes NestFactory.create
+      AuthModule    src/auth/auth.module.ts:6
+    → UsersModule   src/users/users.module.ts:9
+    → AuthModule
+    ↳ fix: break one edge — wrap the lighter import in forwardRef(() => X)
 ```
 
-Every node is a clickable `file:line`. The `forwardRef`-masked edge is flagged.
+Every node is a clickable `file:line`. It separates the cycles that actually
+**crash bootstrap** (no `forwardRef`) from those Nest resolves via `forwardRef`,
+so the one that broke your server isn't buried under the ones that didn't.
 
 ## Install
 
@@ -104,7 +110,7 @@ Knowingly keep a `forwardRef` cycle? Mute it so CI stays green. Drop a
 ```json
 {
   "allow": [
-    ["OtpModule", "TokenModule"],
+    ["AuthModule", "UsersModule"],
     ["AService", "BService"]
   ]
 }
@@ -118,31 +124,40 @@ Muted loops don't affect the exit code; they're reported as
 
 ```jsonc
 {
-  "cyclic": true,
+  "willCrash": true,
+  "unguardedLoops": 1,
+  "guardedLoops": 0,
   "mutedTotal": 0,
   "modules": {
-    "scanned": 20,
+    "scanned": 12,
     "unresolved": 0,
     "cyclic": true,
     "muted": 0,
     "groups": [
       {
-        "members": ["OtpModule", "TokenModule"],
+        "members": ["AuthModule", "UsersModule"],
+        "unguardedLoops": 1,
+        "guardedLoops": 0,
         "cycles": [
-          [
-            { "name": "OtpModule",   "filePath": "…/otp.module.ts",   "line": 6, "forwardRefInto": false },
-            { "name": "TokenModule", "filePath": "…/token.module.ts", "line": 9, "forwardRefInto": false }
-          ]
+          {
+            "guarded": false,
+            "steps": [
+              { "name": "AuthModule",  "filePath": "src/auth/auth.module.ts",   "line": 6, "forwardRefInto": false },
+              { "name": "UsersModule", "filePath": "src/users/users.module.ts", "line": 9, "forwardRefInto": false }
+            ]
+          }
         ],
         "truncated": 0
       }
     ]
   },
-  "providers": { "scanned": 30, "unresolved": 5, "cyclic": false, "muted": 0, "groups": [] }
+  "providers": { "scanned": 8, "unresolved": 0, "cyclic": false, "muted": 0, "groups": [] }
 }
 ```
 
+`guarded` is `true` when a loop has ≥1 `forwardRef` edge (Nest resolves it).
 `forwardRefInto` marks the step whose **outgoing** edge is a `forwardRef`.
+`willCrash` is `true` when any unguarded loop exists — the exit-1 signal.
 
 ## Roadmap
 
