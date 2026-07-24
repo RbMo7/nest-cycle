@@ -5,7 +5,7 @@
   "keywords": ["nestjs", "nest", "circular", "dependency", "cycle", "di", "forwardRef"],
   "license": "MIT",
   "author": "RbMo7 <rbmohit1283@gmail.com>",
-  "repository": { "type": "git", "url": "https://github.com/RbMo7/nest-cycle.git" },
+  "repository": { "type": "git", "url": "git+https://github.com/RbMo7/nest-cycle.git" },
   "homepage": "https://github.com/RbMo7/nest-cycle#readme",
   "bugs": { "url": "https://github.com/RbMo7/nest-cycle/issues" },
   "engines": { "node": ">=18" },
