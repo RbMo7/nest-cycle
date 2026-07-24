@@ -67,43 +67,78 @@ into CI — a cycle fails the build.
 
 | Option | Description |
 | --- | --- |
-| `[ModuleName]` | Only show cycles passing through this module. Case-insensitive, partial match. |
+| `[ModuleName]` | Only show cycles passing through this module or provider. Case-insensitive, partial match. |
 | `-p, --project <path>` | Path to a `tsconfig.json` or a project directory. Default: auto-detect `./tsconfig.json`, else scan `./` for `*.ts`. |
+| `-c, --config <path>` | Allowlist file. Default: `./nest-cycle.json` if present. |
 | `--json` | Machine-readable output for tooling/editors. |
-| `--runtime` | Reserved (not yet — v1 is static-only). |
+| `--runtime` | Reserved (not yet — static-only). |
 | `-h, --help` | Show help. |
 
-## What it handles (v1 — module-level)
+## What it handles
 
-- Module-level cycles (`@Module({ imports })`).
+**Module-level** (`@Module({ imports })`):
+
 - `forwardRef(() => X)` — unwrapped and **flagged** as the masked edge.
 - Dynamic modules — `ConfigModule.forRoot()`, `TypeOrmModule.forFeature([...])`.
-- Imports it can't read statically (spread / conditional / variable) are
-  **counted and reported** — it never claims you're clean when it just couldn't see.
+
+**Provider-level** (`@Injectable`) — since v0.2.0:
+
+- Constructor injection by class type — `constructor(private a: AService)`.
+- `@Inject(ClassRef)` / `@Inject(forwardRef(() => X))` on constructor params or
+  properties — masked edge **flagged**.
+- Injection by string/symbol token (`@Inject('TOKEN')`) is **counted as
+  unresolved**, never guessed. (`useFactory` / `useClass` inject arrays: v0.3.0.)
+
+Anything it can't read statically (spread / conditional / variable / token) is
+**counted and reported** — it never claims you're clean when it just couldn't see.
 
 Under the hood: Tarjan (strongly-connected components) groups each tangle,
 then a capped, shortest-first DFS enumerates the distinct loops inside it. So a
 5-module knot reads as *one problem*, with the concrete loops listed under it.
 
+## Allowlist
+
+Knowingly keep a `forwardRef` cycle? Mute it so CI stays green. Drop a
+`nest-cycle.json` in your project root:
+
+```json
+{
+  "allow": [
+    ["OtpModule", "TokenModule"],
+    ["AService", "BService"]
+  ]
+}
+```
+
+A loop is muted when **every** module/provider in it belongs to one allow-set.
+Muted loops don't affect the exit code; they're reported as
+`🔇 N known cycles muted`.
+
 ## JSON output
 
 ```jsonc
 {
-  "modulesScanned": 20,
-  "unresolvedImports": 0,
   "cyclic": true,
-  "groups": [
-    {
-      "members": ["OtpModule", "TokenModule"],
-      "cycles": [
-        [
-          { "name": "OtpModule",   "filePath": "…/otp.module.ts",   "line": 6, "forwardRefInto": false },
-          { "name": "TokenModule", "filePath": "…/token.module.ts", "line": 9, "forwardRefInto": false }
-        ]
-      ],
-      "truncated": 0
-    }
-  ]
+  "mutedTotal": 0,
+  "modules": {
+    "scanned": 20,
+    "unresolved": 0,
+    "cyclic": true,
+    "muted": 0,
+    "groups": [
+      {
+        "members": ["OtpModule", "TokenModule"],
+        "cycles": [
+          [
+            { "name": "OtpModule",   "filePath": "…/otp.module.ts",   "line": 6, "forwardRefInto": false },
+            { "name": "TokenModule", "filePath": "…/token.module.ts", "line": 9, "forwardRefInto": false }
+          ]
+        ],
+        "truncated": 0
+      }
+    ]
+  },
+  "providers": { "scanned": 30, "unresolved": 5, "cyclic": false, "muted": 0, "groups": [] }
 }
 ```
 
@@ -111,8 +146,10 @@ then a capped, shortest-first DFS enumerates the distinct loops inside it. So a
 
 ## Roadmap
 
-- **v1.1** — provider-level cycles (constructor `@Inject` / `forwardRef`); an
-  accepted-cycle allowlist file for intentional `forwardRef` loops.
+- **v0.2.0** ✅ — provider-level cycles (class-type injection); allowlist;
+  fix-hints.
+- **v0.3.0** — `useFactory` / `useClass` / `useExisting` inject arrays;
+  custom-token resolution via `provide:`; Nx/monorepo multi-project scan.
 - **Later** — `--runtime` mode that reads the live Nest DI container.
 
 ## Development

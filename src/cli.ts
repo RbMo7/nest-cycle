@@ -1,27 +1,31 @@
 #!/usr/bin/env node
-import { existsSync, statSync } from "fs";
+import { existsSync, statSync, readFileSync } from "fs";
 import { join } from "path";
 import { Project } from "ts-morph";
-import { buildGraph } from "./parse";
-import { findCycleGroups, findModuleIdx } from "./index";
-import { human, json } from "./report";
+import { buildGraph, buildProviderGraph } from "./parse";
+import { findCycleGroups, findModuleIdx, isGuarded } from "./index";
+import { human, json, Section } from "./report";
 
 interface Args {
   project?: string;
   target?: string;
+  config?: string;
   json: boolean;
   runtime: boolean;
+  strict: boolean;
   help: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { json: false, runtime: false, help: false };
+  const a: Args = { json: false, runtime: false, strict: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
     if (v === "--json") a.json = true;
     else if (v === "--runtime") a.runtime = true;
+    else if (v === "--strict") a.strict = true;
     else if (v === "-h" || v === "--help") a.help = true;
     else if (v === "--project" || v === "-p") a.project = argv[++i];
+    else if (v === "--config" || v === "-c") a.config = argv[++i];
     else if (!a.target) a.target = v; // positional = module name filter
   }
   return a;
@@ -32,17 +36,36 @@ const USAGE = `nest-cycle — Nest-aware static circular dependency detector
 Usage:
   nest-cycle [ModuleName] [options]
 
-  ModuleName          Only show cycles passing through this module (paste it
-                      straight from Nest's error). Case-insensitive, partial ok.
+  ModuleName          Only show cycles passing through this module/provider
+                      (paste it from Nest's error). Case-insensitive, partial ok.
 
 Options:
   -p, --project <p>   Path to tsconfig.json or project dir (default: auto-detect
                       ./tsconfig.json, else scan ./ for *.ts).
+  -c, --config <p>    Allowlist file (default: ./nest-cycle.json if present).
+                      Shape: { "allow": [["AModule", "BModule"]] } — a loop whose
+                      members are all inside one set is muted.
+  --strict            Fail (exit 1) on forwardRef-guarded cycles too, not just
+                      crash-causing (unguarded) ones.
   --json              Machine-readable output.
   --runtime           (not yet — v1 is static-only)
   -h, --help          This help.
 
-Exit code: 0 = clean, 1 = cycle found, 2 = usage error.`;
+Exit code: 0 = clean (or only forwardRef-guarded cycles), 1 = a cycle will
+crash bootstrap (or any cycle under --strict), 2 = usage error.`;
+
+// Load allowlist: array of name-sets allowed to cycle.
+function loadAllow(configPath?: string): string[][] {
+  const p = configPath ?? "nest-cycle.json";
+  if (!existsSync(p)) return [];
+  try {
+    const j = JSON.parse(readFileSync(p, "utf8"));
+    return Array.isArray(j.allow) ? j.allow : [];
+  } catch {
+    process.stderr.write(`nest-cycle: could not parse ${p}, ignoring allowlist.\n`);
+    return [];
+  }
+}
 
 function resolveProject(p?: string): Project {
   let tsconfig: string | undefined;
@@ -96,20 +119,36 @@ function main(): void {
     process.exit(2);
   }
 
-  const stop = spinner("scanning modules…");
+  const stop = spinner("scanning modules & providers…");
   const project = resolveProject(args.project);
   const files = project.getSourceFiles().filter((f) => !f.getFilePath().includes("/node_modules/"));
-  const graph = buildGraph(files);
+  const moduleGraph = buildGraph(files);
+  const providerGraph = buildProviderGraph(files);
   stop();
 
-  if (args.target && findModuleIdx(graph.nodes, args.target) === -1) {
-    process.stderr.write(`nest-cycle: module "${args.target}" not found among ${graph.nodes.length} scanned modules.\n`);
+  if (
+    args.target &&
+    findModuleIdx(moduleGraph.nodes, args.target) === -1 &&
+    findModuleIdx(providerGraph.nodes, args.target) === -1
+  ) {
+    process.stderr.write(
+      `nest-cycle: "${args.target}" not found among ${moduleGraph.nodes.length} modules / ${providerGraph.nodes.length} providers.\n`
+    );
     process.exit(2);
   }
 
-  const groups = findCycleGroups(graph, args.target);
-  process.stdout.write((args.json ? json(graph, groups) : human(graph, groups, args.target)) + "\n");
-  process.exit(groups.length > 0 ? 1 : 0);
+  const allow = loadAllow(args.config);
+  const opts = { target: args.target, allow };
+  const sections: Section[] = [
+    { label: "Module", noun: "module", graph: moduleGraph, result: findCycleGroups(moduleGraph, opts) },
+    { label: "Provider", noun: "provider", graph: providerGraph, result: findCycleGroups(providerGraph, opts) },
+  ];
+
+  process.stdout.write((args.json ? json(sections) : human(sections, args.target)) + "\n");
+
+  const anyUnguarded = sections.some((s) => s.result.groups.some((g) => g.cycles.some((cyc) => !isGuarded(cyc))));
+  const anyCycle = sections.some((s) => s.result.groups.length > 0);
+  process.exit((args.strict ? anyCycle : anyUnguarded) ? 1 : 0);
 }
 
 main();

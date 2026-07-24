@@ -119,20 +119,45 @@ function cyclesInScc(scc: number[], adj: number[][]): number[][] {
   return found;
 }
 
+export interface CycleResult {
+  groups: CycleGroup[];
+  muted: number; // loops silenced by the allowlist
+}
+
+export interface FindOpts {
+  target?: string; // keep only loops touching this node
+  allow?: string[][]; // each inner array = a set of names allowed to cycle
+}
+
+// A loop is muted when every node in it belongs to one allow-set.
+function isMuted(cycle: CycleStep[], allow: string[][]): boolean {
+  const names = cycle.map((s) => s.name);
+  return allow.some((set) => names.every((n) => set.includes(n)));
+}
+
+// A loop is "guarded" when at least one edge is a forwardRef — Nest resolves it
+// at bootstrap, so it doesn't crash. Zero forwardRef edges = "unguarded" = the
+// loop that actually blows up NestFactory.create.
+export function isGuarded(cycle: CycleStep[]): boolean {
+  return cycle.some((s) => s.forwardRefInto);
+}
+
 /**
- * Find every circular-dependency group in the graph.
- * @param target optional module name — keep only tangles/loops that touch it.
+ * Find every circular-dependency group in the graph. Works on any node list
+ * shaped as { name, imports } — module graph or provider graph.
  */
-export function findCycleGroups(graph: Graph, target?: string): CycleGroup[] {
+export function findCycleGroups(graph: Graph, opts: FindOpts = {}): CycleResult {
   const nodes = graph.nodes;
   const idx = new Map(nodes.map((n, i) => [n.name, i]));
   const adj: number[][] = nodes.map((n) =>
     n.imports.map((e) => idx.get(e.to)).filter((i): i is number => i !== undefined)
   );
 
-  const targetIdx = target ? findModuleIdx(nodes, target) : -1;
+  const targetIdx = opts.target ? findModuleIdx(nodes, opts.target) : -1;
+  const allow = opts.allow ?? [];
 
   const groups: CycleGroup[] = [];
+  let muted = 0;
   for (const scc of tarjan(adj)) {
     const hasSelfLoop = scc.length === 1 && adj[scc[0]].includes(scc[0]);
     if (scc.length < 2 && !hasSelfLoop) continue;
@@ -140,21 +165,27 @@ export function findCycleGroups(graph: Graph, target?: string): CycleGroup[] {
     let loops = cyclesInScc(scc, adj);
     if (loops.length === 0) continue;
 
-    if (targetIdx !== -1) {
-      loops = loops.filter((c) => c.includes(targetIdx));
-      if (loops.length === 0) continue;
-    }
+    if (targetIdx !== -1) loops = loops.filter((c) => c.includes(targetIdx));
+    if (loops.length === 0) continue;
 
     loops.sort((a, b) => a.length - b.length);
-    const shown = loops.slice(0, DISPLAY_CAP);
+    let steps = loops.map((c) => toSteps(c, nodes));
 
+    if (allow.length) {
+      const kept = steps.filter((s) => !isMuted(s, allow));
+      muted += steps.length - kept.length;
+      steps = kept;
+    }
+    if (steps.length === 0) continue;
+
+    const shown = steps.slice(0, DISPLAY_CAP);
     groups.push({
       members: scc.map((i) => nodes[i].name).sort(),
-      cycles: shown.map((c) => toSteps(c, nodes)),
-      truncated: loops.length - shown.length,
+      cycles: shown,
+      truncated: steps.length - shown.length,
     });
   }
-  return groups;
+  return { groups, muted };
 }
 
 // Match a user-typed module name to an index: exact (case-insensitive) first,

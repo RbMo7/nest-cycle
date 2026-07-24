@@ -1,5 +1,7 @@
-// ts-morph parsing: source files -> module graph. v1 = module-level only
-// (@Module imports). Provider-level (constructor forwardRef) is v1.1.
+// ts-morph parsing: source files -> graphs.
+//  - buildGraph:         module-level cycles (@Module imports)
+//  - buildProviderGraph: provider-level cycles (@Injectable constructor / @Inject),
+//                        bounded to class-type injection in v0.2.0.
 
 import {
   SourceFile,
@@ -97,4 +99,66 @@ function resolveImport(el: Node, forwardRef = false): Edge | null {
 
   // Spread, conditional, variable, etc. — can't read statically.
   return null;
+}
+
+// --- Provider-level (v0.2.0) ---------------------------------------------
+
+// Provider graph: @Injectable classes, edges = injections. Bounded to
+// class-type injection — constructor params by type, plus @Inject(ClassRef)
+// / @Inject(forwardRef(() => X)) on constructor params or properties.
+// String/symbol tokens are counted as unresolved, never guessed.
+export function buildProviderGraph(sourceFiles: SourceFile[]): Graph {
+  const nodes: ModuleNode[] = [];
+  let unresolved = 0;
+
+  for (const sf of sourceFiles) {
+    for (const cls of sf.getClasses()) {
+      if (!cls.getDecorator("Injectable")) continue;
+
+      const node: ModuleNode = {
+        name: cls.getName() ?? "(anonymous)",
+        filePath: sf.getFilePath(),
+        line: cls.getStartLineNumber(),
+        imports: [],
+      };
+
+      // constructor injection
+      const ctor = cls.getConstructors()[0];
+      if (ctor) {
+        for (const param of ctor.getParameters()) {
+          const inject = param.getDecorator("Inject");
+          if (inject) {
+            const arg = inject.getArguments()[0];
+            const edge = arg ? resolveImport(arg) : null;
+            if (edge) node.imports.push({ ...edge, line: param.getStartLineNumber() });
+            else unresolved++; // string/symbol token, or unreadable
+            continue;
+          }
+          // plain typed param: constructor(private a: AService)
+          const typeNode = param.getTypeNode();
+          const name = typeNode && Node.isTypeReference(typeNode) ? typeNode.getTypeName().getText() : undefined;
+          if (name) node.imports.push({ to: name, line: param.getStartLineNumber(), forwardRef: false, dynamic: false });
+          // param with no class type annotation -> not a class-type injection, skip
+        }
+      }
+
+      // property injection: @Inject(forwardRef(() => X)) private x: X;
+      for (const prop of cls.getProperties()) {
+        const inject = prop.getDecorator("Inject");
+        if (!inject) continue;
+        const arg = inject.getArguments()[0];
+        const edge = arg ? resolveImport(arg) : null;
+        if (edge) node.imports.push({ ...edge, line: prop.getStartLineNumber() });
+        else unresolved++;
+      }
+
+      nodes.push(node);
+    }
+  }
+
+  // keep only edges to providers we actually saw
+  const known = new Set(nodes.map((n) => n.name));
+  for (const n of nodes) n.imports = n.imports.filter((e) => known.has(e.to));
+
+  return { nodes, unresolved };
 }
