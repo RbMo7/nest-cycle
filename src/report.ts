@@ -3,7 +3,8 @@
 import { relative } from "path";
 import { Graph, CycleResult, CycleGroup, CycleStep, isGuarded } from "./index";
 
-const c = process.stdout.isTTY
+const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
+const c = useColor
   ? { red: "\x1b[31m", green: "\x1b[32m", yellow: "\x1b[33m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
   : { red: "", green: "", yellow: "", dim: "", bold: "", reset: "" };
 

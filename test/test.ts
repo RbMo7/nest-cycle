@@ -90,6 +90,14 @@ function providers(fixture: string, opts?: FindOpts) {
   assert.equal(graph.unresolved, 1, "string token counted unresolved");
 }
 
+// --- @Optional() (v0.2.3) ----------------------------------------------
+{
+  // @Optional() breaks the crash — Nest injects undefined. Not a real cycle.
+  const { groups, graph } = providers("provider_optional");
+  assert.equal(groups.length, 0, "@Optional() dep is not a crashing cycle");
+  assert.equal(graph.unresolved, 0, "@Optional() skip is not counted unresolved");
+}
+
 // --- guarded vs unguarded (v0.2.1) -------------------------------------
 {
   // forwardRef on an edge -> guarded (Nest resolves, no crash)

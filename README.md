@@ -76,9 +76,14 @@ into CI — a cycle fails the build.
 | `[ModuleName]` | Only show cycles passing through this module or provider. Case-insensitive, partial match. |
 | `-p, --project <path>` | Path to a `tsconfig.json` or a project directory. Default: auto-detect `./tsconfig.json`, else scan `./` for `*.ts`. |
 | `-c, --config <path>` | Allowlist file. Default: `./nest-cycle.json` if present. |
+| `--strict` | Fail on `forwardRef`-guarded cycles too, not just crash-causing ones. |
 | `--json` | Machine-readable output for tooling/editors. |
 | `--runtime` | Reserved (not yet — static-only). |
+| `-v, --version` | Print version. |
 | `-h, --help` | Show help. |
+
+`@Optional()` dependencies are ignored — an optional circular dep doesn't crash
+(Nest injects `undefined`), so it's not reported. Set `NO_COLOR=1` to disable colour.
 
 ## What it handles
 
@@ -161,8 +166,8 @@ Muted loops don't affect the exit code; they're reported as
 
 ## Roadmap
 
-- **v0.2.0** ✅ — provider-level cycles (class-type injection); allowlist;
-  fix-hints.
+- **v0.2** ✅ — provider-level cycles (class-type injection); allowlist;
+  fix-hints; guarded/unguarded classification; `@Optional()` handling.
 - **v0.3.0** — `useFactory` / `useClass` / `useExisting` inject arrays;
   custom-token resolution via `provide:`; Nx/monorepo multi-project scan.
 - **Later** — `--runtime` mode that reads the live Nest DI container.

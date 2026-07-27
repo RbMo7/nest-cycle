@@ -126,6 +126,9 @@ export function buildProviderGraph(sourceFiles: SourceFile[]): Graph {
       const ctor = cls.getConstructors()[0];
       if (ctor) {
         for (const param of ctor.getParameters()) {
+          // @Optional() deps don't crash on a cycle — Nest injects undefined. Skip the edge.
+          if (param.getDecorator("Optional")) continue;
+
           const inject = param.getDecorator("Inject");
           if (inject) {
             const arg = inject.getArguments()[0];
@@ -144,6 +147,7 @@ export function buildProviderGraph(sourceFiles: SourceFile[]): Graph {
 
       // property injection: @Inject(forwardRef(() => X)) private x: X;
       for (const prop of cls.getProperties()) {
+        if (prop.getDecorator("Optional")) continue; // see above
         const inject = prop.getDecorator("Inject");
         if (!inject) continue;
         const arg = inject.getArguments()[0];

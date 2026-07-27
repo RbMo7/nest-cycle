@@ -14,16 +14,18 @@ interface Args {
   runtime: boolean;
   strict: boolean;
   help: boolean;
+  version: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const a: Args = { json: false, runtime: false, strict: false, help: false };
+  const a: Args = { json: false, runtime: false, strict: false, help: false, version: false };
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
     if (v === "--json") a.json = true;
     else if (v === "--runtime") a.runtime = true;
     else if (v === "--strict") a.strict = true;
     else if (v === "-h" || v === "--help") a.help = true;
+    else if (v === "-v" || v === "--version") a.version = true;
     else if (v === "--project" || v === "-p") a.project = argv[++i];
     else if (v === "--config" || v === "-c") a.config = argv[++i];
     else if (!a.target) a.target = v; // positional = module name filter
@@ -80,7 +82,9 @@ function resolveProject(p?: string): Project {
   } else if (existsSync("tsconfig.json")) {
     tsconfig = "tsconfig.json";
   }
-  if (tsconfig) return new Project({ tsConfigFilePath: tsconfig });
+  // skipFileDependencyResolution: we only read decorators syntactically — no
+  // typechecker needed, big speedup on large monorepos.
+  if (tsconfig) return new Project({ tsConfigFilePath: tsconfig, skipFileDependencyResolution: true });
   return glob(p ?? ".");
 }
 
@@ -99,7 +103,7 @@ function spinner(label: string): () => void {
 }
 
 function glob(dir: string): Project {
-  const proj = new Project({ compilerOptions: {} });
+  const proj = new Project({ compilerOptions: {}, skipFileDependencyResolution: true });
   proj.addSourceFilesAtPaths([
     join(dir, "**/*.ts"),
     "!" + join(dir, "**/node_modules/**"),
@@ -110,6 +114,11 @@ function glob(dir: string): Project {
 
 function main(): void {
   const args = parseArgs(process.argv.slice(2));
+  if (args.version) {
+    // package.json ships alongside dist/ (files: ["dist"]) at the package root
+    process.stdout.write((require("../package.json").version as string) + "\n");
+    return;
+  }
   if (args.help) {
     process.stdout.write(USAGE + "\n");
     return;
@@ -120,8 +129,15 @@ function main(): void {
   }
 
   const stop = spinner("scanning modules & providers…");
-  const project = resolveProject(args.project);
-  const files = project.getSourceFiles().filter((f) => !f.getFilePath().includes("/node_modules/"));
+  let files;
+  try {
+    const project = resolveProject(args.project);
+    files = project.getSourceFiles().filter((f) => !f.getFilePath().includes("/node_modules/"));
+  } catch (e) {
+    stop();
+    process.stderr.write(`nest-cycle: couldn't load project (${(e as Error).message}).\n`);
+    process.exit(2);
+  }
   const moduleGraph = buildGraph(files);
   const providerGraph = buildProviderGraph(files);
   stop();
